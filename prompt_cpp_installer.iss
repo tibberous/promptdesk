@@ -6,7 +6,7 @@
 ; Compile:  "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" prompt_cpp_installer.iss
 ; Output:   dist\Prompt-Setup.exe  (per-user install, no UAC)
 
-#define MyAppName "PromptGen"
+#define MyAppName "Prompt"
 #define MyAppVersion "1.0.0.0"
 #define MyAppPublisher "AcquisitionInvest LLC"
 #define MyAppExeName "PromptGen.exe"
@@ -50,12 +50,13 @@ Source: "{#BuildDir}\tls\*"; DestDir: "{app}\tls"; Flags: ignoreversion recurses
 Source: "{#BuildDir}\imageformats\*"; DestDir: "{app}\imageformats"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "{#BuildDir}\iconengines\*"; DestDir: "{app}\iconengines"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "{#BuildDir}\generic\*"; DestDir: "{app}\generic"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "{#BuildDir}\networkinformation\*"; DestDir: "{app}\networkinformation"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 ; Starter content (prompts / workflows / doctypes / help).
 Source: "content\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 [Icons]
-Name: "{autoprograms}\PromptGen"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\icon.ico"
-Name: "{autodesktop}\PromptGen"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\icon.ico"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked

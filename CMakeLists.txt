@@ -17,6 +17,9 @@ set(PROMPT_SOURCES
     src/PromptData.cpp
     src/Panes.cpp
     src/MainWindow.cpp
+    src/FileOps.cpp
+    src/PhaseProcess.cpp
+    src/Lifecycle.cpp
 )
 
 set(PROMPT_HEADERS
@@ -25,6 +28,9 @@ set(PROMPT_HEADERS
     src/PromptData.h
     src/Panes.h
     src/MainWindow.h
+    src/FileOps.h
+    src/PhaseProcess.h
+    src/Lifecycle.h
 )
 
 # Embed the application icon on Windows via an .rc file.
