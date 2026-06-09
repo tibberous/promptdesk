@@ -1,0 +1,36 @@
+# Build artifacts
+build/
+out/
+dist/
+*.exe
+*.obj
+*.o
+*.user
+*.ilk
+*.pdb
+*.idb
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+*.cmake.stamp
+
+# Qt / MOC generated
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+*_autogen/
+
+# IDE
+.vs/
+.vscode/
+*.vcxproj*
+*.sln
+
+# Local data / settings (carry creds — never track)
+*.db
+*.sqlite
+*.sqlite3
+*.lastgood.db
+*.ini
+debug.log
+workspaces/
