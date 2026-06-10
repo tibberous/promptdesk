@@ -51,7 +51,8 @@ Source: "{#BuildDir}\imageformats\*"; DestDir: "{app}\imageformats"; Flags: igno
 Source: "{#BuildDir}\iconengines\*"; DestDir: "{app}\iconengines"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "{#BuildDir}\generic\*"; DestDir: "{app}\generic"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "{#BuildDir}\networkinformation\*"; DestDir: "{app}\networkinformation"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
-; Starter content (prompts / workflows / doctypes / help).
+; Starter content (prompts / workflows / doctypes / help / assets/sounds).
+; assets\sounds\*.wav lands at {app}\assets\sounds so SoundManager finds them.
 Source: "content\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 [Icons]
@@ -71,3 +72,32 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Launch PromptGen"; Flags: nowai
 [UninstallRun]
 ; Ensure the app is closed before uninstall.
 Filename: "{cmd}"; Parameters: "/C taskkill /F /IM {#MyAppExeName} /T"; Flags: runhidden; RunOnceId: "KillPromptGen"
+
+[Code]
+{ Remove/replace any prior install before laying down the new one (app rule:
+  delete the old version first, never silently over-write). Inno's same-AppId
+  upgrade already replaces files, but we run the recorded uninstaller explicitly
+  so a stale prior layout is fully cleared first. }
+function GetUninstallString(): String;
+var
+  key, val: String;
+begin
+  Result := '';
+  key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#emit SetupSetting("AppId")}_is1';
+  if RegQueryStringValue(HKCU, key, 'UninstallString', val) then
+    Result := RemoveQuotes(val)
+  else if RegQueryStringValue(HKLM, key, 'UninstallString', val) then
+    Result := RemoveQuotes(val);
+end;
+
+function InitializeSetup(): Boolean;
+var
+  uninst: String;
+  code: Integer;
+begin
+  uninst := GetUninstallString();
+  if uninst <> '' then
+    Exec(uninst, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE,
+         ewWaitUntilTerminated, code);
+  Result := True;
+end;

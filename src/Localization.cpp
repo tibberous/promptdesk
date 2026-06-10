@@ -67,6 +67,14 @@ static QHash<QString, QString> englishTable()
     en[QStringLiteral("settings.sound_effects")] = QStringLiteral("Sound Effects");
     en[QStringLiteral("settings.sound_effects_tip")] =
         QStringLiteral("Play short UI sound effects for app events.");
+    en[QStringLiteral("status.saved_db")] = QStringLiteral("Database settings saved.");
+    en[QStringLiteral("status.sounds_enabled")] = QStringLiteral("Sound effects enabled.");
+    en[QStringLiteral("status.sounds_disabled")] = QStringLiteral("Sound effects disabled.");
+    en[QStringLiteral("status.language_set")] = QStringLiteral("Language set: %1");
+    en[QStringLiteral("fonts.open_dialog_title")] = QStringLiteral("Open Font");
+    en[QStringLiteral("fonts.added")] = QStringLiteral("Added font: %1");
+    en[QStringLiteral("fonts.export_dialog_title")] = QStringLiteral("Export Font");
+    en[QStringLiteral("fonts.exported")] = QStringLiteral("Exported font: %1");
     en[QStringLiteral("prompt.selector.prompt")] = QStringLiteral("Prompt");
     en[QStringLiteral("prompt.selector.workflow")] = QStringLiteral("Workflow");
     en[QStringLiteral("prompt.selector.doctype")] = QStringLiteral("Doctype");

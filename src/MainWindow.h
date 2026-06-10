@@ -7,10 +7,14 @@
 
 #include "Localization.h"
 #include "PromptData.h"
+#include "SoundManager.h"
+
+#include <QHash>
 
 class QTabWidget;
 class QComboBox;
 class QAction;
+class QActionGroup;
 
 namespace prompt {
 
@@ -37,6 +41,11 @@ private slots:
     void onPromptSelectionChanged(int index);
     void onWorkflowSelectionChanged(int index);
     void onDoctypeSelectionChanged(int index);
+    void onSaveDbSettings();          // port of save_db_settings()
+    void onSoundEffectsToggled(int state);
+    void onOpenFont();                // port of open_font_file()
+    void onExportFont();
+    void onMenuLanguageSelected();    // port of _save_selected_language()
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -58,10 +67,14 @@ private:
     void loadSelectedWorkflow();
     void loadSelectedDoctype();
     void renderHelpAndAbout();
+    void loadDbSettingsFields();       // port of _load_db_settings_fields()
+    void applyLanguage(const QString &code);
+    void syncLanguageControls();
 
     AppPaths m_paths;
     SettingsStore m_settings;
     Localization m_loc;
+    SoundManager m_sound;
 
     QTabWidget *m_tabs = nullptr;
     PromptPane *m_promptPane = nullptr;
@@ -79,6 +92,9 @@ private:
     QAction *m_saveDoctypeAction = nullptr;
     QAction *m_reloadAllAction = nullptr;
     QAction *m_aboutAction = nullptr;
+    QAction *m_openFontAction = nullptr;
+    QActionGroup *m_languageActionGroup = nullptr;
+    QHash<QString, QAction *> m_languageActions;
 
     // Runtime prompt state (mirrors PromptMainWindow members).
     QList<WorkflowDefinition> m_workflowDefinitions;

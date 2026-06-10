@@ -2,8 +2,32 @@
 
 **Repo:** `C:\prompt_cpp` (CMake + Qt6 Widgets, MSVC, C++17)
 **Source (read-only):** `C:\prompt` — original PySide6 app (`start.py` → `prompt_app.py`)
-**Last updated:** 2026-06-09
-**Build state:** ✅ Compiles clean · ✅ Runs · ✅ `Prompt-Setup.exe` produced (Qt + VC runtime bundled)
+**Last updated:** 2026-06-09 (session 2 — parity pass)
+**Build state:** ✅ Compiles clean · ✅ Runs (installed exe round-trip verified) · ✅ `Prompt-Setup.exe` produced (Qt + VC runtime bundled)
+
+### Session 2 changes (parity pass)
+Closed the most visible user-facing gaps the shell was missing:
+- **SoundManager** (`SoundManager.{h,cpp}`) — ported PromptSoundManager. Uses the
+  Win32 `PlaySound` API (winmm) instead of QtMultimedia because the local Qt 6.6.3
+  install ships no Multimedia module; needs no extra DLL. Startup sound + per-event
+  sounds (save/enable/disable/open_modal). Enable flag dual-writes to settings +
+  config.ini like the Python `set_enabled()`. 16 `.wav` events bundled under
+  `content/assets/sounds` (ship to `{app}/assets/sounds`).
+- **Language menu** — checkable, exclusive `QActionGroup` (File / Language / Help),
+  kept in sync with the toolbar combo (`syncLanguageControls`).
+- **Settings DB form** — fields now load on startup (`loadDbSettingsFields`) and the
+  Save DB button persists host/port/name/user/password + the sound flag and plays a
+  tick (`onSaveDbSettings`). Sound checkbox toggles + persists (`onSoundEffectsToggled`).
+- **Open Font / Export Font** — File-menu + Fonts-tab actions: copy a font into the
+  bundled fonts dir / export the selected one.
+- **Installer** — explicit prior-version uninstall in `InitializeSetup` (runs the
+  recorded uninstaller silently) on top of Inno's same-AppId in-place upgrade; sounds
+  added to the shipped content. Round-trip install/launch/uninstall re-verified.
+
+Still NOT ported (deep, out-of-scope for shell parity): the prompt-engine /
+builder core, the SQLite debugger contracts + remote-debugger proxy/heartbeat
+threads, WorkflowCompiler cache compile, and the fontTools glyph-atlas builder.
+These are large internal subsystems, not part of the visible shell.
 
 ---
 

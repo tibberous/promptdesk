@@ -20,6 +20,7 @@ set(PROMPT_SOURCES
     src/FileOps.cpp
     src/PhaseProcess.cpp
     src/Lifecycle.cpp
+    src/SoundManager.cpp
 )
 
 set(PROMPT_HEADERS
@@ -31,6 +32,7 @@ set(PROMPT_HEADERS
     src/FileOps.h
     src/PhaseProcess.h
     src/Lifecycle.h
+    src/SoundManager.h
 )
 
 # Embed the application icon on Windows via an .rc file.
@@ -43,6 +45,11 @@ qt_standard_project_setup()
 qt_add_executable(PromptGen WIN32 ${PROMPT_SOURCES} ${PROMPT_HEADERS})
 
 target_link_libraries(PromptGen PRIVATE Qt6::Widgets)
+
+# Win32 multimedia (PlaySound) for SoundManager — part of the Windows SDK.
+if(WIN32)
+    target_link_libraries(PromptGen PRIVATE winmm)
+endif()
 
 # Copy the icon next to the exe so QApplication::setWindowIcon finds it at runtime.
 if(EXISTS "${CMAKE_SOURCE_DIR}/icon.ico")

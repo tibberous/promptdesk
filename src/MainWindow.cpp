@@ -3,6 +3,8 @@
 #include "Panes.h"
 
 #include <QAction>
+#include <QActionGroup>
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDir>
@@ -18,6 +20,9 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QSplitter>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QSignalBlocker>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTextBrowser>
@@ -30,6 +35,7 @@ MainWindow::MainWindow(const AppPaths &paths, QWidget *parent)
     , m_paths(paths)
     , m_settings(QDir(paths.root).filePath(QStringLiteral("prompt_settings.sqlite3")))
     , m_loc(Localization::resolve(paths.root, QCoreApplication::arguments()))
+    , m_sound(paths, &m_settings)
 {
     setWindowTitle(t(QStringLiteral("app.title")));
     setWindowFlag(Qt::WindowStaysOnTopHint, true);
@@ -63,8 +69,12 @@ MainWindow::MainWindow(const AppPaths &paths, QWidget *parent)
     connectSignals();
     restoreGeometry();
 
+    m_settingsPane->soundEffectsCheckBox->setChecked(m_sound.enabled());
+    loadDbSettingsFields();
+
     reloadAll();
     renderHelpAndAbout();
+    m_sound.play(QStringLiteral("startup"));
     DebugLog::trace(QStringLiteral("MAIN WINDOW CREATE COMPLETE"), QStringLiteral("TRACE"),
                     QStringLiteral("MainWindow.cpp"));
 }
@@ -92,11 +102,27 @@ void MainWindow::buildMenu()
     m_savePromptAction = fileMenu->addAction(t(QStringLiteral("action.save_prompt")));
     m_saveWorkflowAction = fileMenu->addAction(t(QStringLiteral("action.save_workflow")));
     m_saveDoctypeAction = fileMenu->addAction(t(QStringLiteral("action.save_doctype")));
+    m_openFontAction = fileMenu->addAction(t(QStringLiteral("action.open_font")));
     fileMenu->addSeparator();
     m_reloadAllAction = fileMenu->addAction(t(QStringLiteral("action.reload_everything")));
     fileMenu->addSeparator();
     QAction *aboutFileAction = fileMenu->addAction(t(QStringLiteral("action.about_prompt_ellipsis")));
     connect(aboutFileAction, &QAction::triggered, this, &MainWindow::onAbout);
+
+    // Language menu: checkable, exclusive group; mirrors _build_menu()'s
+    // languageMenu/languageActionGroup in prompt_app.py.
+    QMenu *languageMenu = bar->addMenu(t(QStringLiteral("menu.language")));
+    m_languageActionGroup = new QActionGroup(this);
+    m_languageActionGroup->setExclusive(true);
+    for (const QString &code : Localization::supportedLanguages()) {
+        QAction *action = languageMenu->addAction(code);
+        action->setCheckable(true);
+        action->setData(code);
+        action->setChecked(code == m_loc.language());
+        m_languageActionGroup->addAction(action);
+        m_languageActions.insert(code, action);
+        connect(action, &QAction::triggered, this, &MainWindow::onMenuLanguageSelected);
+    }
 
     QMenu *helpMenu = bar->addMenu(t(QStringLiteral("menu.help")));
     m_aboutAction = helpMenu->addAction(t(QStringLiteral("action.about_prompt")));
@@ -143,6 +169,13 @@ void MainWindow::connectSignals()
         m_promptHomeActive = true;
         renderPromptHome();
     });
+    connect(m_openFontAction, &QAction::triggered, this, &MainWindow::onOpenFont);
+    connect(m_settingsPane->saveDbButton, &QPushButton::clicked, this,
+            &MainWindow::onSaveDbSettings);
+    connect(m_settingsPane->soundEffectsCheckBox, &QCheckBox::stateChanged, this,
+            &MainWindow::onSoundEffectsToggled);
+    connect(m_fontsPane->openButton, &QPushButton::clicked, this, &MainWindow::onOpenFont);
+    connect(m_fontsPane->exportButton, &QPushButton::clicked, this, &MainWindow::onExportFont);
 }
 
 void MainWindow::restoreGeometry()
@@ -376,8 +409,10 @@ void MainWindow::onSavePrompt()
     doc.title = m_currentPromptTitle;
     doc.task = m_currentPromptTask;
     doc.context = m_currentPromptText;
-    if (File::writeText(path, serializePromptDocument(doc)))
+    if (File::writeText(path, serializePromptDocument(doc))) {
+        m_sound.play(QStringLiteral("save"));
         statusBar()->showMessage(QStringLiteral("Saved %1").arg(QFileInfo(path).fileName()), 3000);
+    }
     reloadAll();
 }
 
@@ -388,8 +423,10 @@ void MainWindow::onSaveWorkflow()
         statusBar()->showMessage(QStringLiteral("No workflow selected."), 3000);
         return;
     }
-    if (File::writeText(path, m_workflowPane->editor->toPlainText()))
+    if (File::writeText(path, m_workflowPane->editor->toPlainText())) {
+        m_sound.play(QStringLiteral("save"));
         statusBar()->showMessage(QStringLiteral("Saved %1").arg(QFileInfo(path).fileName()), 3000);
+    }
     loadSelectedWorkflow();
 }
 
@@ -400,13 +437,16 @@ void MainWindow::onSaveDoctype()
         statusBar()->showMessage(QStringLiteral("No doctype selected."), 3000);
         return;
     }
-    if (File::writeText(path, m_doctypePane->editor->toPlainText()))
+    if (File::writeText(path, m_doctypePane->editor->toPlainText())) {
+        m_sound.play(QStringLiteral("save"));
         statusBar()->showMessage(QStringLiteral("Saved %1").arg(QFileInfo(path).fileName()), 3000);
+    }
     loadSelectedDoctype();
 }
 
 void MainWindow::onAbout()
 {
+    m_sound.play(QStringLiteral("open_modal"));
     QMessageBox::about(this, t(QStringLiteral("about.title")),
                        QStringLiteral("%1\n\n%2\n\nTrenton Tompkins\n%3")
                            .arg(t(QStringLiteral("about.badge")),
@@ -416,9 +456,23 @@ void MainWindow::onAbout()
 
 void MainWindow::onLanguageChanged(int)
 {
-    const QString lang = m_languageCombo->currentText();
+    applyLanguage(m_languageCombo->currentText());
+}
+
+void MainWindow::onMenuLanguageSelected()
+{
+    auto *action = qobject_cast<QAction *>(sender());
+    if (!action)
+        return;
+    applyLanguage(action->data().toString());
+}
+
+// Port of _save_selected_language(): set language, persist, retitle the shell,
+// and keep the toolbar combo + menu actions in sync.
+void MainWindow::applyLanguage(const QString &code)
+{
+    const QString lang = Localization::normalize(code);
     m_loc.setLanguage(lang);
-    // Persist + retitle the visible shell.
     m_settings.setValue(QStringLiteral("ui.language"), lang);
     setWindowTitle(t(QStringLiteral("app.title")));
     m_tabs->setTabText(0, t(QStringLiteral("tab.prompts")));
@@ -426,8 +480,102 @@ void MainWindow::onLanguageChanged(int)
     m_tabs->setTabText(2, t(QStringLiteral("tab.fonts")));
     m_tabs->setTabText(3, t(QStringLiteral("tab.help")));
     m_tabs->setTabText(4, t(QStringLiteral("tab.settings")));
+    syncLanguageControls();
     renderHelpAndAbout();
-    statusBar()->showMessage(QStringLiteral("Language set: %1").arg(lang), 3000);
+    statusBar()->showMessage(t(QStringLiteral("status.language_set")).arg(lang), 2000);
+}
+
+void MainWindow::syncLanguageControls()
+{
+    const QString current = m_loc.language();
+    if (m_languageCombo) {
+        QSignalBlocker block(m_languageCombo);
+        m_languageCombo->setCurrentText(current);
+    }
+    for (auto it = m_languageActions.constBegin(); it != m_languageActions.constEnd(); ++it)
+        it.value()->setChecked(it.key() == current);
+}
+
+void MainWindow::loadDbSettingsFields()
+{
+    m_settingsPane->dbHostEdit->setText(
+        m_settings.getValue(QStringLiteral("db.host"), QStringLiteral("localhost")));
+    m_settingsPane->dbPortEdit->setText(
+        m_settings.getValue(QStringLiteral("db.port"), QStringLiteral("3306")));
+    m_settingsPane->dbNameEdit->setText(
+        m_settings.getValue(QStringLiteral("db.name"), QStringLiteral("prompt")));
+    m_settingsPane->dbUserEdit->setText(
+        m_settings.getValue(QStringLiteral("db.user"), QStringLiteral("root")));
+    m_settingsPane->dbPasswordEdit->setText(
+        m_settings.getValue(QStringLiteral("db.password"), QString()));
+}
+
+// Port of save_db_settings(): persist the DB form + sound flag, play a tick.
+void MainWindow::onSaveDbSettings()
+{
+    m_settings.setValue(QStringLiteral("db.host"), m_settingsPane->dbHostEdit->text().trimmed());
+    m_settings.setValue(QStringLiteral("db.port"), m_settingsPane->dbPortEdit->text().trimmed());
+    m_settings.setValue(QStringLiteral("db.name"), m_settingsPane->dbNameEdit->text().trimmed());
+    m_settings.setValue(QStringLiteral("db.user"), m_settingsPane->dbUserEdit->text().trimmed());
+    m_settings.setValue(QStringLiteral("db.password"), m_settingsPane->dbPasswordEdit->text());
+    m_sound.setEnabled(m_settingsPane->soundEffectsCheckBox->isChecked());
+    m_sound.play(QStringLiteral("save"));
+    statusBar()->showMessage(t(QStringLiteral("status.saved_db")), 3000);
+}
+
+// Port of _sound_effects_toggled(): persist the flag and play feedback.
+void MainWindow::onSoundEffectsToggled(int state)
+{
+    const bool enabled = state != 0;
+    m_sound.setEnabled(enabled);
+    m_sound.play(enabled ? QStringLiteral("enable") : QStringLiteral("disable"), true);
+    statusBar()->showMessage(
+        t(enabled ? QStringLiteral("status.sounds_enabled")
+                  : QStringLiteral("status.sounds_disabled")),
+        2000);
+}
+
+// Port of open_font_file(): switch to the Fonts tab and prompt for a font to
+// copy into the bundled fonts dir, then reload the list.
+void MainWindow::onOpenFont()
+{
+    m_tabs->setCurrentIndex(2);
+    const QString src = QFileDialog::getOpenFileName(
+        this, t(QStringLiteral("fonts.open_dialog_title")), QDir::homePath(),
+        QStringLiteral("Fonts (*.ttf *.otf);;All Files (*)"));
+    if (src.isEmpty())
+        return;
+    QDir().mkpath(m_paths.fonts);
+    const QString dst = QDir(m_paths.fonts).filePath(QFileInfo(src).fileName());
+    QFile::remove(dst);
+    if (QFile::copy(src, dst)) {
+        m_sound.play(QStringLiteral("save"));
+        m_fontsPane->reloadFonts();
+        statusBar()->showMessage(
+            t(QStringLiteral("fonts.added")).arg(QFileInfo(dst).fileName()), 3000);
+    }
+}
+
+// Export the selected bundled font to a user-chosen location.
+void MainWindow::onExportFont()
+{
+    QListWidgetItem *item = m_fontsPane->fontList->currentItem();
+    if (!item) {
+        statusBar()->showMessage(QStringLiteral("No font selected."), 3000);
+        return;
+    }
+    const QString src = QDir(m_paths.fonts).filePath(item->text());
+    const QString dst = QFileDialog::getSaveFileName(
+        this, t(QStringLiteral("fonts.export_dialog_title")), item->text(),
+        QStringLiteral("Fonts (*.ttf *.otf);;All Files (*)"));
+    if (dst.isEmpty())
+        return;
+    QFile::remove(dst);
+    if (QFile::copy(src, dst)) {
+        m_sound.play(QStringLiteral("save"));
+        statusBar()->showMessage(
+            t(QStringLiteral("fonts.exported")).arg(QFileInfo(dst).fileName()), 3000);
+    }
 }
 
 void MainWindow::onPromptSelectionChanged(int)
