@@ -8,7 +8,7 @@ set(CMAKE_AUTORCC ON)
 
 # Qt6 — point CMAKE_PREFIX_PATH at the Qt install if not on the default path,
 # e.g. -DCMAKE_PREFIX_PATH=C:/Qt/6.6.3/msvc2019_64
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
 
 set(PROMPT_SOURCES
     src/main.cpp
@@ -44,7 +44,7 @@ qt_standard_project_setup()
 
 qt_add_executable(PromptGen WIN32 ${PROMPT_SOURCES} ${PROMPT_HEADERS})
 
-target_link_libraries(PromptGen PRIVATE Qt6::Widgets)
+target_link_libraries(PromptGen PRIVATE Qt6::Widgets Qt6::Svg)
 
 # Win32 multimedia (PlaySound) for SoundManager — part of the Windows SDK.
 if(WIN32)

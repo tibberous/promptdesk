@@ -14,6 +14,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QTextBrowser>
 #include <QVBoxLayout>
 
@@ -73,7 +74,6 @@ PromptPane::PromptPane(const Localization *loc, QWidget *parent) : QWidget(paren
     doctypeSelector = new QComboBox;
     saveButton = new QPushButton(loc->t(QStringLiteral("button.save")));
     homeButton = new QPushButton(loc->t(QStringLiteral("button.home")));
-    web = makePreview();
 
     auto *controls = new QHBoxLayout;
     controls->addWidget(titleLabel);
@@ -86,10 +86,99 @@ PromptPane::PromptPane(const Localization *loc, QWidget *parent) : QWidget(paren
     controls->addWidget(saveButton);
     controls->addWidget(homeButton);
 
+    // ---- Generator form (left) ----
+    titleEdit = new QLineEdit;
+    taskEdit = new QPlainTextEdit;
+    contextEdit = new QPlainTextEdit;
+    extraInstructionEdit = new QPlainTextEdit;
+    const QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    taskEdit->setFont(mono);
+    contextEdit->setFont(mono);
+    extraInstructionEdit->setFont(mono);
+
+    auto *formWidget = new QWidget;
+    auto *form = new QVBoxLayout(formWidget);
+    form->setContentsMargins(0, 0, 0, 0);
+    form->addWidget(new QLabel(QStringLiteral("<b>%1</b>")
+                                   .arg(loc->t(QStringLiteral("generator.form.title")))));
+    form->addWidget(titleEdit);
+    form->addWidget(new QLabel(QStringLiteral("<b>%1</b>")
+                                   .arg(loc->t(QStringLiteral("generator.form.task")))));
+    form->addWidget(taskEdit, 2);
+    form->addWidget(new QLabel(QStringLiteral("<b>%1</b>")
+                                   .arg(loc->t(QStringLiteral("generator.form.context")))));
+    form->addWidget(contextEdit, 3);
+    form->addWidget(new QLabel(QStringLiteral("<b>%1</b>")
+                                   .arg(loc->t(QStringLiteral("generator.form.extra_instruction")))));
+    form->addWidget(extraInstructionEdit, 2);
+
+    // ---- Generated-prompt output dock (right) ----
+    generatorTitleLabel = new QLabel(QStringLiteral("<b>%1</b>")
+                                         .arg(loc->t(QStringLiteral("generator.title"))));
+    generateButton = new QPushButton(loc->t(QStringLiteral("generator.generate")));
+    generateButton->setObjectName(QStringLiteral("generatorPrimaryButton"));
+    copyButton = new QPushButton(loc->t(QStringLiteral("generator.copy")));
+    statusLabel = new QLabel(QString());
+    statusLabel->setObjectName(QStringLiteral("generatorStatus"));
+    generatedEdit = new QPlainTextEdit;
+    generatedEdit->setReadOnly(true);
+    generatedEdit->setObjectName(QStringLiteral("generatedPrompt"));
+    generatedEdit->setFont(mono);
+    generatedEdit->setPlaceholderText(loc->t(QStringLiteral("generator.placeholder")));
+
+    auto *dockWidget = new QWidget;
+    dockWidget->setObjectName(QStringLiteral("generatorDock"));
+    auto *dock = new QVBoxLayout(dockWidget);
+    dock->setContentsMargins(8, 8, 8, 8);
+    auto *dockToolbar = new QHBoxLayout;
+    dockToolbar->addWidget(generatorTitleLabel);
+    dockToolbar->addWidget(generateButton);
+    dockToolbar->addWidget(copyButton);
+    dockToolbar->addStretch(1);
+    dockToolbar->addWidget(statusLabel);
+    dock->addLayout(dockToolbar);
+    dock->addWidget(generatedEdit, 1);
+
+    // Dark dock styling so the generated prompt reads like the reference.
+    dockWidget->setStyleSheet(QStringLiteral(
+        "#generatorDock{background:#11161c;border:1px solid #2a3744;border-radius:10px;}"
+        "#generatedPrompt{background:#0c121a;color:#8ECBFF;border:1px solid #2a3744;"
+        "border-radius:8px;padding:8px;}"
+        "#generatorStatus{color:#9a9aa3;}"
+        "#generatorDock QLabel{color:#e8e8ec;}"
+        "#generatorPrimaryButton{background:#2f6fb0;color:#fff;border:1px solid #4e6780;"
+        "border-radius:8px;padding:6px 12px;}"
+        "#generatorPrimaryButton:hover{background:#3a82cc;}"
+        "#generatorDock QPushButton{background:#26374a;color:#e8e8ec;"
+        "border:1px solid #4e6780;border-radius:8px;padding:6px 12px;}"
+        "#generatorDock QPushButton:hover{background:#314861;}"));
+
+    auto *bodySplitter = new QSplitter(Qt::Horizontal);
+    bodySplitter->addWidget(formWidget);
+    bodySplitter->addWidget(dockWidget);
+    bodySplitter->setSizes({1, 1});
+
+    // Home overview (shown when no prompt is open) lives on a second page.
+    web = makePreview();
+    m_stack = new QStackedWidget;
+    m_stack->addWidget(bodySplitter); // page 0 = generator
+    m_stack->addWidget(web);          // page 1 = home overview
+    m_stack->setCurrentIndex(0);
+
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addLayout(controls);
-    layout->addWidget(web, 1);
+    layout->addWidget(m_stack, 1);
+}
+
+void PromptPane::showGenerator()
+{
+    m_stack->setCurrentIndex(0);
+}
+
+void PromptPane::showHome()
+{
+    m_stack->setCurrentIndex(1);
 }
 
 HelpPane::HelpPane(const Localization *loc, QWidget *parent) : QWidget(parent)

@@ -5,9 +5,11 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDir>
+#include <QGuiApplication>
 #include <QFile>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -23,6 +25,8 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QSignalBlocker>
+#include <QSizePolicy>
+#include <QSize>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTextBrowser>
@@ -115,7 +119,9 @@ void MainWindow::buildMenu()
     m_languageActionGroup = new QActionGroup(this);
     m_languageActionGroup->setExclusive(true);
     for (const QString &code : Localization::supportedLanguages()) {
-        QAction *action = languageMenu->addAction(code);
+        QAction *action = languageMenu->addAction(
+            Localization::flagIcon(code),
+            QStringLiteral("%1  %2").arg(code, Localization::languageName(code)));
         action->setCheckable(true);
         action->setData(code);
         action->setChecked(code == m_loc.language());
@@ -131,16 +137,51 @@ void MainWindow::buildMenu()
 void MainWindow::buildToolbar()
 {
     QToolBar *tb = addToolBar(t(QStringLiteral("toolbar.main")));
+    tb->setMovable(false);
     tb->addAction(m_newPromptAction);
     tb->addAction(m_openPromptAction);
     tb->addAction(m_savePromptAction);
     tb->addAction(m_reloadAllAction);
-    tb->addSeparator();
+
+    // Right-align the language picker: an expanding spacer pushes the label +
+    // combo to the far right of the bar (port of _build_toolbar()'s QSizePolicy
+    // Expanding spacer in prompt_app.py).
+    auto *spacer = new QWidget;
+    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    tb->addWidget(spacer);
+
     tb->addWidget(new QLabel(QStringLiteral(" %1: ").arg(t(QStringLiteral("toolbar.language")))));
     m_languageCombo = new QComboBox;
-    m_languageCombo->addItems(Localization::supportedLanguages());
-    m_languageCombo->setCurrentText(m_loc.language());
+    m_languageCombo->setObjectName(QStringLiteral("languagePicker"));
+    // Each item carries the SVG flag icon + native language name (port of the
+    // LANGUAGE_PICKER_ORDER loop that calls _language_flag_icon()).
+    for (const QString &code : Localization::supportedLanguages())
+        m_languageCombo->addItem(Localization::flagIcon(code),
+                                 Localization::languageName(code), code);
+    m_languageCombo->setIconSize(QSize(24, 16));
+    // Rounded corners on the picker so the language bar no longer looks janky.
+    m_languageCombo->setStyleSheet(QStringLiteral(
+        "#languagePicker{border:1px solid #b9bcc4;border-radius:9px;padding:3px 10px;"
+        "min-width:130px;}"
+        "#languagePicker::drop-down{border:0;width:20px;}"
+        "#languagePicker QAbstractItemView{border:1px solid #b9bcc4;border-radius:9px;}"));
+    syncLanguageCombo();
     tb->addWidget(m_languageCombo);
+}
+
+// Select the combo entry whose data matches the active language code.
+void MainWindow::syncLanguageCombo()
+{
+    if (!m_languageCombo)
+        return;
+    QSignalBlocker block(m_languageCombo);
+    const QString current = m_loc.language();
+    for (int i = 0; i < m_languageCombo->count(); ++i) {
+        if (m_languageCombo->itemData(i).toString() == current) {
+            m_languageCombo->setCurrentIndex(i);
+            return;
+        }
+    }
 }
 
 void MainWindow::connectSignals()
@@ -169,6 +210,10 @@ void MainWindow::connectSignals()
         m_promptHomeActive = true;
         renderPromptHome();
     });
+    connect(m_promptPane->generateButton, &QPushButton::clicked, this,
+            &MainWindow::onGeneratePrompt);
+    connect(m_promptPane->copyButton, &QPushButton::clicked, this,
+            &MainWindow::onCopyGenerated);
     connect(m_openFontAction, &QAction::triggered, this, &MainWindow::onOpenFont);
     connect(m_settingsPane->saveDbButton, &QPushButton::clicked, this,
             &MainWindow::onSaveDbSettings);
@@ -294,20 +339,55 @@ void MainWindow::renderPromptHome()
                 .arg(m_workflowDefinitions.size())
                 .arg(m_doctypeFiles.size());
     m_promptPane->web->setHtml(htmlShell(t(QStringLiteral("app.title")), body));
+    m_promptPane->showHome();
+}
+
+// Populate the generator form from the current prompt state and show the
+// interactive generator (port of the Python generator pane that loads
+// runtime_data into the form inputs).
+void MainWindow::loadPromptIntoForm()
+{
+    QSignalBlocker b1(m_promptPane->titleEdit);
+    m_promptPane->titleEdit->setText(m_currentPromptTitle);
+    m_promptPane->taskEdit->setPlainText(m_currentPromptTask);
+    m_promptPane->contextEdit->setPlainText(m_currentPromptText);
 }
 
 void MainWindow::renderPromptRuntime()
 {
-    QString body = QStringLiteral("<h1>%1</h1>").arg(m_currentPromptTitle.toHtmlEscaped());
-    if (!m_currentPromptPath.isEmpty())
-        body += QStringLiteral("<p class=\"muted\">%1</p>")
-                    .arg(m_currentPromptPath.toHtmlEscaped());
-    if (!m_currentPromptTask.isEmpty())
-        body += QStringLiteral("<div class=\"prompt-card\"><b>Task</b><pre>%1</pre></div>")
-                    .arg(m_currentPromptTask.toHtmlEscaped());
-    body += QStringLiteral("<div class=\"prompt-card\"><b>Context</b><pre>%1</pre></div>")
-                .arg(m_currentPromptText.toHtmlEscaped());
-    m_promptPane->web->setHtml(htmlShell(m_currentPromptTitle, body));
+    loadPromptIntoForm();
+    m_promptPane->showGenerator();
+    onGeneratePrompt();
+}
+
+// Native port of buildPromptNow() in prompt_generator.js: assemble the prompt
+// from task + instructions (extra-instruction line) + context + doctype text,
+// joined by blank lines, then drop it into the read-only generated dock.
+QString MainWindow::buildPromptNow() const
+{
+    const QString task = m_promptPane->taskEdit->toPlainText().trimmed();
+    const QString context = m_promptPane->contextEdit->toPlainText().trimmed();
+    const QString extra = m_promptPane->extraInstructionEdit->toPlainText().trimmed();
+    const QString doctypeText = m_doctypePane->editor->toPlainText().trimmed();
+
+    QStringList blocks;
+    if (!task.isEmpty())
+        blocks << task;
+
+    QStringList instructionLines;
+    if (!extra.isEmpty())
+        instructionLines << extra;
+    if (!instructionLines.isEmpty())
+        blocks << t(QStringLiteral("generator.block.instructions")) +
+                      QStringLiteral(":\n- ") + instructionLines.join(QStringLiteral("\n- "));
+
+    if (!context.isEmpty())
+        blocks << context;
+    if (!doctypeText.isEmpty())
+        blocks << t(QStringLiteral("generator.block.doctype")) + QStringLiteral(":\n") +
+                      doctypeText;
+
+    return blocks.join(QStringLiteral("\n\n"));
 }
 
 void MainWindow::loadSelectedWorkflow()
@@ -405,6 +485,10 @@ void MainWindow::onSavePrompt()
             return;
         m_currentPromptPath = path;
     }
+    // Pull the latest values from the generator form before serializing.
+    m_currentPromptTitle = m_promptPane->titleEdit->text();
+    m_currentPromptTask = m_promptPane->taskEdit->toPlainText();
+    m_currentPromptText = m_promptPane->contextEdit->toPlainText();
     PromptDocument doc;
     doc.title = m_currentPromptTitle;
     doc.task = m_currentPromptTask;
@@ -444,6 +528,31 @@ void MainWindow::onSaveDoctype()
     loadSelectedDoctype();
 }
 
+void MainWindow::onGeneratePrompt()
+{
+    const QString prompt = buildPromptNow();
+    m_promptPane->generatedEdit->setPlainText(prompt);
+    const int lineCount = prompt.isEmpty() ? 0 : prompt.count(QLatin1Char('\n')) + 1;
+    m_promptPane->statusLabel->setText(
+        t(QStringLiteral("generator.status")).arg(lineCount).arg(prompt.length()));
+    // Title defaults to "Generated Prompt" when the user left it blank, matching
+    // the Python generator behavior.
+    if (m_promptPane->titleEdit->text().trimmed().isEmpty()) {
+        QSignalBlocker block(m_promptPane->titleEdit);
+        m_promptPane->titleEdit->setText(t(QStringLiteral("generator.title")));
+    }
+}
+
+void MainWindow::onCopyGenerated()
+{
+    const QString text = m_promptPane->generatedEdit->toPlainText();
+    if (text.isEmpty())
+        return;
+    QGuiApplication::clipboard()->setText(text);
+    m_sound.play(QStringLiteral("save"));
+    statusBar()->showMessage(t(QStringLiteral("generator.copied")), 2000);
+}
+
 void MainWindow::onAbout()
 {
     m_sound.play(QStringLiteral("open_modal"));
@@ -456,7 +565,7 @@ void MainWindow::onAbout()
 
 void MainWindow::onLanguageChanged(int)
 {
-    applyLanguage(m_languageCombo->currentText());
+    applyLanguage(m_languageCombo->currentData().toString());
 }
 
 void MainWindow::onMenuLanguageSelected()
@@ -488,10 +597,7 @@ void MainWindow::applyLanguage(const QString &code)
 void MainWindow::syncLanguageControls()
 {
     const QString current = m_loc.language();
-    if (m_languageCombo) {
-        QSignalBlocker block(m_languageCombo);
-        m_languageCombo->setCurrentText(current);
-    }
+    syncLanguageCombo();
     for (auto it = m_languageActions.constBegin(); it != m_languageActions.constEnd(); ++it)
         it.value()->setChecked(it.key() == current);
 }

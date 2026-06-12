@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QHash>
+#include <QIcon>
 #include <QString>
 #include <QStringList>
 
@@ -24,6 +25,12 @@ public:
     void setLanguage(const QString &language);
 
     static QStringList supportedLanguages();
+    // Native-name label for a language code (e.g. "Espanol"), as shown in the
+    // language picker. Port of PROMPT_LANGUAGE_NAMES.
+    static QString languageName(const QString &code);
+    // Decode the bundled base64 SVG flag for a language code into a crisp icon.
+    // Port of _language_flag_icon() + LANGUAGE_FLAG_SVG_BLOBS in prompt_app.py.
+    static QIcon flagIcon(const QString &code);
 
 private:
     static const QHash<QString, QHash<QString, QString>> &tables();

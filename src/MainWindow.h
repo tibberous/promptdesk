@@ -46,6 +46,8 @@ private slots:
     void onOpenFont();                // port of open_font_file()
     void onExportFont();
     void onMenuLanguageSelected();    // port of _save_selected_language()
+    void onGeneratePrompt();          // port of buildPromptNow() in prompt_generator.js
+    void onCopyGenerated();
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -70,6 +72,9 @@ private:
     void loadDbSettingsFields();       // port of _load_db_settings_fields()
     void applyLanguage(const QString &code);
     void syncLanguageControls();
+    void syncLanguageCombo();
+    void loadPromptIntoForm();         // populate the generator form from current state
+    QString buildPromptNow() const;    // assemble the generated prompt (native port)
 
     AppPaths m_paths;
     SettingsStore m_settings;

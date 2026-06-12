@@ -5,6 +5,25 @@
 **Last updated:** 2026-06-09 (session 2 — parity pass)
 **Build state:** ✅ Compiles clean · ✅ Runs (installed exe round-trip verified) · ✅ `Prompt-Setup.exe` produced (Qt + VC runtime bundled)
 
+### Session 3 changes (generator + language bar)
+- **Prompt generator now renders + works.** The Prompts tab previously showed a
+  static read-only HTML card instead of the interactive generator. `PromptPane`
+  was rebuilt as a native generator surface (port of `_build_live_prompt_generator_html`
+  + `prompt_generator.js`): a Title/Task/Context/Extra-Instruction form on the
+  left and a dark "Prompt Generator" output dock on the right with **Generate**
+  and **Copy** buttons + a `ready lines=N chars=N` status line. `buildPromptNow()`
+  in `MainWindow` is a native port of the JS assembler (task + Instructions block
+  + context + Doctype block, joined by blank lines). Root cause of the "missing"
+  generator: the QTextBrowser fallback path can't run `prompt_generator.js`, so
+  the shell rendered a placeholder; rebuilt as native widgets so it works without
+  WebEngine. Home overview moved onto a `QStackedWidget` second page.
+- **Language bar fixed (right-aligned + rounded + SVG flags).** `_build_toolbar`
+  parity: an Expanding spacer pushes the language label + combo to the far right;
+  the combo carries per-language **SVG flag icons** (base64 blobs copied verbatim
+  from `LANGUAGE_FLAG_SVG_BLOBS`, decoded via `QPixmap::loadFromData(..,"SVG")`)
+  plus native language names; a stylesheet gives the picker rounded corners. Menu
+  language actions also show the flag + name. Added `Qt6::Svg` to the build.
+
 ### Session 2 changes (parity pass)
 Closed the most visible user-facing gaps the shell was missing:
 - **SoundManager** (`SoundManager.{h,cpp}`) — ported PromptSoundManager. Uses the

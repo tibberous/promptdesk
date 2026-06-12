@@ -14,6 +14,7 @@ class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
+class QStackedWidget;
 class QTextBrowser;
 
 namespace prompt {
@@ -37,8 +38,13 @@ public:
     QTextBrowser *preview = nullptr;
 };
 
-// PromptPane: the main prompt builder pane (prompt/workflow/doctype selectors
-// + Save/Home buttons + HTML preview area).
+// PromptPane: the interactive prompt generator pane. Ports the live generator
+// surface from prompt_app.py (_build_live_prompt_generator_html +
+// prompt_generator.js): prompt/workflow/doctype selectors, a Title/Task/Context/
+// Extra-Instruction form, and a "Generated Prompt" output dock with Generate and
+// Copy buttons. The Python build renders this through a QWebEngineView; this
+// dependency-light port builds the same surface with native Qt widgets so the
+// generator both appears and works without WebEngine.
 class PromptPane : public QWidget {
     Q_OBJECT
 public:
@@ -50,7 +56,29 @@ public:
     QComboBox *doctypeSelector = nullptr;
     QPushButton *saveButton = nullptr;
     QPushButton *homeButton = nullptr;
+
+    // Generator form inputs.
+    QLineEdit *titleEdit = nullptr;
+    QPlainTextEdit *taskEdit = nullptr;
+    QPlainTextEdit *contextEdit = nullptr;
+    QPlainTextEdit *extraInstructionEdit = nullptr;
+
+    // Generated-prompt output dock.
+    QLabel *generatorTitleLabel = nullptr;
+    QPushButton *generateButton = nullptr;
+    QPushButton *copyButton = nullptr;
+    QLabel *statusLabel = nullptr;
+    QPlainTextEdit *generatedEdit = nullptr;
+
+    // Retained for the prompt "home" overview render.
     QTextBrowser *web = nullptr;
+
+    // Switch between the generator form (page 0) and the home overview (page 1).
+    void showGenerator();
+    void showHome();
+
+private:
+    QStackedWidget *m_stack = nullptr;
 };
 
 // HelpPane: help view (left) + about view (right).

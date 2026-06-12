@@ -1,7 +1,9 @@
 #include "Localization.h"
 
+#include <QByteArray>
 #include <QDir>
 #include <QFile>
+#include <QPixmap>
 #include <QProcessEnvironment>
 #include <QSettings>
 #include <QTextStream>
@@ -78,6 +80,23 @@ static QHash<QString, QString> englishTable()
     en[QStringLiteral("prompt.selector.prompt")] = QStringLiteral("Prompt");
     en[QStringLiteral("prompt.selector.workflow")] = QStringLiteral("Workflow");
     en[QStringLiteral("prompt.selector.doctype")] = QStringLiteral("Doctype");
+    // Prompt generator surface (port of the prompt_generator.js dock + form).
+    en[QStringLiteral("generator.title")] = QStringLiteral("Prompt Generator");
+    en[QStringLiteral("generator.generate")] = QStringLiteral("Generate");
+    en[QStringLiteral("generator.copy")] = QStringLiteral("Copy");
+    en[QStringLiteral("generator.placeholder")] =
+        QStringLiteral("Your generated prompt will appear here.");
+    en[QStringLiteral("generator.form.title")] = QStringLiteral("Title");
+    en[QStringLiteral("generator.form.task")] = QStringLiteral("Task");
+    en[QStringLiteral("generator.form.context")] = QStringLiteral("Context");
+    en[QStringLiteral("generator.form.extra_instruction")] =
+        QStringLiteral("Extra Instruction");
+    en[QStringLiteral("generator.block.instructions")] = QStringLiteral("Instructions");
+    en[QStringLiteral("generator.block.workflow_markdown")] =
+        QStringLiteral("Workflow markdown");
+    en[QStringLiteral("generator.block.doctype")] = QStringLiteral("Doctype");
+    en[QStringLiteral("generator.status")] = QStringLiteral("ready lines=%1 chars=%2");
+    en[QStringLiteral("generator.copied")] = QStringLiteral("Generated prompt copied.");
     en[QStringLiteral("help.full_help_missing")] = QStringLiteral(
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Prompt Help</title>"
         "</head><body><h1>Prompt Help</h1><p>The full help file was not found at "
@@ -206,6 +225,92 @@ QString Localization::resolve(const QString &root, const QStringList &argv)
 Localization::Localization(const QString &language) : m_language(normalize(language)) {}
 
 void Localization::setLanguage(const QString &language) { m_language = normalize(language); }
+
+// Base64-encoded SVG flags, copied verbatim from LANGUAGE_FLAG_SVG_BLOBS in
+// prompt_app.py so the C++ language bar shows the same crisp vector flags.
+static QString flagBlob(const QString &code)
+{
+    static QHash<QString, QString> blobs;
+    if (blobs.isEmpty()) {
+        blobs[QStringLiteral("EN")] = QStringLiteral(
+            "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2MC"
+            "A0MCI+PHJlY3Qgd2lkdGg9IjYwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMDEyMTY5Ii8+PHBhdGgg"
+            "ZD0iTTAgMCA2MCA0ME02MCAwIDAgNDAiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSI4Ii"
+            "8+PHBhdGggZD0iTTAgMCA2MCA0ME02MCAwIDAgNDAiIHN0cm9rZT0iI2M4MTAyZSIgc3Ryb2tl"
+            "LXdpZHRoPSI0Ii8+PHBhdGggZD0iTTMwIDB2NDBNMCAyMGg2MCIgc3Ryb2tlPSIjZmZmIiBzdH"
+            "Jva2Utd2lkdGg9IjEyIi8+PHBhdGggZD0iTTMwIDB2NDBNMCAyMGg2MCIgc3Ryb2tlPSIjYzgx"
+            "MDJlIiBzdHJva2Utd2lkdGg9IjYiLz48L3N2Zz4=");
+        blobs[QStringLiteral("ES")] = QStringLiteral(
+            "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2MC"
+            "A0MCI+PHJlY3Qgd2lkdGg9IjYwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjYWExNTFiIi8+PHJlY3Qg"
+            "eT0iMTAiIHdpZHRoPSI2MCIgaGVpZ2h0PSIyMCIgZmlsbD0iI2YxYmYwMCIvPjwvc3ZnPg==");
+        blobs[QStringLiteral("FR")] = QStringLiteral(
+            "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2MC"
+            "A0MCI+PHJlY3Qgd2lkdGg9IjIwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMDA1NWE0Ii8+PHJlY3Qg"
+            "eD0iMjAiIHdpZHRoPSIyMCIgaGVpZ2h0PSI0MCIgZmlsbD0iI2ZmZiIvPjxyZWN0IHg9IjQwIi"
+            "B3aWR0aD0iMjAiIGhlaWdodD0iNDAiIGZpbGw9IiNlZjQxMzUiLz48L3N2Zz4=");
+        blobs[QStringLiteral("DE")] = QStringLiteral(
+            "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2MC"
+            "A0MCI+PHJlY3Qgd2lkdGg9IjYwIiBoZWlnaHQ9IjEzLjM0IiBmaWxsPSIjMDAwIi8+PHJlY3Qg"
+            "eT0iMTMuMzMiIHdpZHRoPSI2MCIgaGVpZ2h0PSIxMy4zNCIgZmlsbD0iI2RkMDAwMCIvPjxyZW"
+            "N0IHk9IjI2LjY2IiB3aWR0aD0iNjAiIGhlaWdodD0iMTMuMzQiIGZpbGw9IiNmZmNlMDAiLz48"
+            "L3N2Zz4=");
+        blobs[QStringLiteral("RU")] = QStringLiteral(
+            "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2MC"
+            "A0MCI+PHJlY3Qgd2lkdGg9IjYwIiBoZWlnaHQ9IjEzLjM0IiBmaWxsPSIjZmZmIi8+PHJlY3Qg"
+            "eT0iMTMuMzMiIHdpZHRoPSI2MCIgaGVpZ2h0PSIxMy4zNCIgZmlsbD0iIzAwMzlhNiIvPjxyZW"
+            "N0IHk9IjI2LjY2IiB3aWR0aD0iNjAiIGhlaWdodD0iMTMuMzQiIGZpbGw9IiNkNTJiMWUiLz48"
+            "L3N2Zz4=");
+        blobs[QStringLiteral("UK")] = QStringLiteral(
+            "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2MC"
+            "A0MCI+PHJlY3Qgd2lkdGg9IjYwIiBoZWlnaHQ9IjIwIiBmaWxsPSIjMDA1N2I3Ii8+PHJlY3Qg"
+            "eT0iMjAiIHdpZHRoPSI2MCIgaGVpZ2h0PSIyMCIgZmlsbD0iI2ZmZDcwMCIvPjwvc3ZnPg==");
+        blobs[QStringLiteral("ZH")] = QStringLiteral(
+            "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2MC"
+            "A0MCI+PHJlY3Qgd2lkdGg9IjYwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjZGUyOTEwIi8+PHBvbHln"
+            "b24gcG9pbnRzPSIxMiw2IDE0LDEyIDIwLDEyIDE1LDE2IDE3LDIyIDEyLDE4IDcsMjIgOSwxNi"
+            "A0LDEyIDEwLDEyIiBmaWxsPSIjZmZkZTAwIi8+PC9zdmc+");
+        blobs[QStringLiteral("HI")] = QStringLiteral(
+            "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2MC"
+            "A0MCI+PHJlY3Qgd2lkdGg9IjYwIiBoZWlnaHQ9IjEzLjMzMyIgZmlsbD0iI2ZmOTkzMyIvPjxy"
+            "ZWN0IHk9IjEzLjMzMyIgd2lkdGg9IjYwIiBoZWlnaHQ9IjEzLjMzNCIgZmlsbD0iI2ZmZiIvPj"
+            "xyZWN0IHk9IjI2LjY2NyIgd2lkdGg9IjYwIiBoZWlnaHQ9IjEzLjMzMyIgZmlsbD0iIzEzODgw"
+            "OCIvPjxjaXJjbGUgY3g9IjMwIiBjeT0iMjAiIHI9IjUuMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPS"
+            "IjMDAwMDgwIiBzdHJva2Utd2lkdGg9IjEuMiIvPjxjaXJjbGUgY3g9IjMwIiBjeT0iMjAiIHI9"
+            "IjEiIGZpbGw9IiMwMDAwODAiLz48L3N2Zz4=");
+    }
+    return blobs.value(code);
+}
+
+QString Localization::languageName(const QString &code)
+{
+    // Native language names (UTF-8 escapes; ASCII-only source per house style).
+    static QHash<QString, QString> names;
+    if (names.isEmpty()) {
+        names[QStringLiteral("EN")] = QStringLiteral("English");
+        names[QStringLiteral("ES")] = QString::fromUtf8("Espa\xC3\xB1ol");
+        names[QStringLiteral("HI")] = QString::fromUtf8("\xE0\xA4\xB9\xE0\xA4\xBF\xE0\xA4\xA8\xE0\xA5\x8D\xE0\xA4\xA6\xE0\xA5\x80");
+        names[QStringLiteral("ZH")] = QString::fromUtf8("\xE7\xAE\x80\xE4\xBD\x93\xE4\xB8\xAD\xE6\x96\x87");
+        names[QStringLiteral("RU")] = QString::fromUtf8("\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9");
+        names[QStringLiteral("UK")] = QString::fromUtf8("\xD0\xA3\xD0\xBA\xD1\x80\xD0\xB0\xD1\x97\xD0\xBD\xD1\x81\xD1\x8C\xD0\xBA\xD0\xB0");
+        names[QStringLiteral("DE")] = QStringLiteral("Deutsch");
+        names[QStringLiteral("FR")] = QString::fromUtf8("Fran\xC3\xA7""ais");
+    }
+    const QString norm = normalize(code);
+    return names.value(norm, norm);
+}
+
+QIcon Localization::flagIcon(const QString &code)
+{
+    const QString blob = flagBlob(normalize(code));
+    if (blob.isEmpty())
+        return QIcon();
+    const QByteArray svg = QByteArray::fromBase64(blob.toLatin1());
+    QPixmap pixmap;
+    if (!pixmap.loadFromData(svg, "SVG"))
+        return QIcon();
+    return QIcon(pixmap);
+}
 
 QString Localization::t(const QString &key) const
 {
