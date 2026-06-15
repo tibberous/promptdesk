@@ -2,10 +2,16 @@
 #include "DebugLog.h"
 #include "Panes.h"
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QActionGroup>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QHBoxLayout>
+#include <QRadioButton>
+#include <QVBoxLayout>
+#include <QWidget>
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDir>
@@ -214,6 +220,14 @@ void MainWindow::connectSignals()
             &MainWindow::onGeneratePrompt);
     connect(m_promptPane->copyButton, &QPushButton::clicked, this,
             &MainWindow::onCopyGenerated);
+    // Live rebuild: task / context / extra-instruction edits refresh the prompt
+    // (the workflow checkboxes/radios/inputs connect themselves when rendered).
+    connect(m_promptPane->taskEdit, &QPlainTextEdit::textChanged, this,
+            &MainWindow::onGeneratePrompt);
+    connect(m_promptPane->contextEdit, &QPlainTextEdit::textChanged, this,
+            &MainWindow::onGeneratePrompt);
+    connect(m_promptPane->extraInstructionEdit, &QPlainTextEdit::textChanged, this,
+            &MainWindow::onGeneratePrompt);
     connect(m_openFontAction, &QAction::triggered, this, &MainWindow::onOpenFont);
     connect(m_settingsPane->saveDbButton, &QPushButton::clicked, this,
             &MainWindow::onSaveDbSettings);
@@ -301,6 +315,10 @@ void MainWindow::reloadAll()
     }
 
     loadSelectedWorkflow();
+    {
+        const QString wfPath = m_promptPane->workflowSelector->currentData().toString();
+        renderWorkflowControls(wfPath.isEmpty() ? QString() : File::readText(wfPath));
+    }
     loadSelectedDoctype();
     if (m_promptHomeActive)
         renderPromptHome();
@@ -348,6 +366,8 @@ void MainWindow::renderPromptHome()
 void MainWindow::loadPromptIntoForm()
 {
     QSignalBlocker b1(m_promptPane->titleEdit);
+    QSignalBlocker b2(m_promptPane->taskEdit);
+    QSignalBlocker b3(m_promptPane->contextEdit);
     m_promptPane->titleEdit->setText(m_currentPromptTitle);
     m_promptPane->taskEdit->setPlainText(m_currentPromptTask);
     m_promptPane->contextEdit->setPlainText(m_currentPromptText);
@@ -374,12 +394,19 @@ QString MainWindow::buildPromptNow() const
     if (!task.isEmpty())
         blocks << task;
 
-    QStringList instructionLines;
+    // Instructions = every CHECKED workflow control (inline inputs substituted)
+    // plus the free-text Extra Instruction line.
+    QStringList instructionLines = collectInstructionLines();
     if (!extra.isEmpty())
         instructionLines << extra;
     if (!instructionLines.isEmpty())
         blocks << t(QStringLiteral("generator.block.instructions")) +
                       QStringLiteral(":\n- ") + instructionLines.join(QStringLiteral("\n- "));
+
+    // Workflow markdown = the non-interactive workflow lines.
+    if (!m_passiveWorkflowLines.isEmpty())
+        blocks << QStringLiteral("Workflow markdown:\n- ") +
+                      m_passiveWorkflowLines.join(QStringLiteral("\n- "));
 
     if (!context.isEmpty())
         blocks << context;
@@ -388,6 +415,147 @@ QString MainWindow::buildPromptNow() const
                       doctypeText;
 
     return blocks.join(QStringLiteral("\n\n"));
+}
+
+// Strip the workflow markdown DSL down to plain display text (drop {{input}}
+// tokens + ** * _ ` emphasis). Mirrors plainTextFromTemplate in the JS.
+static QString pgStripMarkup(QString s)
+{
+    s.remove(QRegularExpression(QStringLiteral("\\{\\{input(?::[^}]+)?\\}\\}")));
+    s.remove(QStringLiteral("**"));
+    s.replace(QRegularExpression(QStringLiteral("[`*_]")), QString());
+    return s.simplified();
+}
+
+// Port of collectInstructionLines(): every CHECKED workflow control becomes one
+// instruction line, with its inline {{input}} fields substituted in order.
+QStringList MainWindow::collectInstructionLines() const
+{
+    QStringList out;
+    QWidget *host = m_promptPane->workflowControls;
+    if (!host)
+        return out;
+    static const QRegularExpression reInput(QStringLiteral("\\{\\{input(?::[^}]+)?\\}\\}"));
+    const QList<QAbstractButton *> buttons = host->findChildren<QAbstractButton *>();
+    for (QAbstractButton *btn : buttons) {
+        if (!btn->isChecked() || !btn->isEnabled())
+            continue;
+        QString tmpl = btn->property("pgTemplate").toString();
+        if (tmpl.isEmpty())
+            continue;
+        if (QWidget *row = btn->parentWidget()) {
+            const QList<QLineEdit *> edits = row->findChildren<QLineEdit *>();
+            for (QLineEdit *e : edits) {
+                const QRegularExpressionMatch mm = reInput.match(tmpl);
+                if (mm.hasMatch())
+                    tmpl.replace(mm.capturedStart(), mm.capturedLength(), e->text().trimmed());
+            }
+        }
+        tmpl.remove(reInput);                       // drop any unfilled tokens
+        tmpl = tmpl.remove(QStringLiteral("**")).simplified();
+        if (!tmpl.isEmpty())
+            out << tmpl;
+    }
+    return out;
+}
+
+// Port of parseWorkflowSource + renderWorkflowControls: turn the selected
+// workflow's markdown into native checkboxes / radio groups / inline inputs that
+// drive the generated prompt. Passive lines feed the "Workflow markdown" block.
+void MainWindow::renderWorkflowControls(const QString &source)
+{
+    QWidget *host = m_promptPane->workflowControls;
+    if (!host)
+        return;
+    auto *vlay = qobject_cast<QVBoxLayout *>(host->layout());
+    if (!vlay)
+        return;
+    // Clear existing controls + the trailing stretch.
+    QLayoutItem *item;
+    while ((item = vlay->takeAt(0)) != nullptr) {
+        if (QWidget *w = item->widget())
+            w->deleteLater();
+        delete item;
+    }
+    m_passiveWorkflowLines.clear();
+
+    static const QRegularExpression reBlockComment(QStringLiteral("/\\*[\\s\\S]*?\\*/"));
+    static const QRegularExpression reRadio(QStringLiteral("^(?:[-*+]\\s+)?\\[(?:o|O|0)\\]\\s*(.+)$"));
+    static const QRegularExpression reCheck(QStringLiteral("^(?:[-*+]\\s+)?\\[(x|X| )?\\]\\s*(.+)$"));
+    static const QRegularExpression reHeading(QStringLiteral("^#{1,6}\\s+(.+)$"));
+    static const QRegularExpression reBullet(QStringLiteral("^[-*+]\\s+(.+)$"));
+    static const QRegularExpression reQuote(QStringLiteral("^>\\s+(.+)$"));
+    static const QRegularExpression reHr(QStringLiteral("^---+$"));
+    static const QRegularExpression reInput(QStringLiteral("\\{\\{input(?::([^}]+))?\\}\\}"));
+
+    auto addControl = [&](bool radio, QButtonGroup *grp, const QString &tmpl, bool checked) {
+        auto *row = new QWidget;
+        auto *rl = new QHBoxLayout(row);
+        rl->setContentsMargins(0, 0, 0, 0);
+        rl->setSpacing(6);
+        QAbstractButton *btn = radio ? static_cast<QAbstractButton *>(new QRadioButton)
+                                     : static_cast<QAbstractButton *>(new QCheckBox);
+        btn->setText(pgStripMarkup(tmpl));
+        btn->setProperty("pgTemplate", tmpl);
+        btn->setChecked(checked);
+        if (grp)
+            grp->addButton(btn);
+        rl->addWidget(btn);
+        // Inline {{input}} tokens -> trailing line edits (filled into the prompt).
+        QRegularExpressionMatchIterator it = reInput.globalMatch(tmpl);
+        while (it.hasNext()) {
+            const QRegularExpressionMatch mm = it.next();
+            auto *edit = new QLineEdit;
+            edit->setPlaceholderText(mm.captured(1).trimmed());
+            edit->setMaximumWidth(180);
+            rl->addWidget(edit);
+            connect(edit, &QLineEdit::textChanged, this, &MainWindow::onGeneratePrompt);
+        }
+        rl->addStretch(1);
+        connect(btn, &QAbstractButton::toggled, this, &MainWindow::onGeneratePrompt);
+        vlay->addWidget(row);
+    };
+
+    QString src = source;
+    src.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    src.remove(reBlockComment);
+    const QStringList lines = src.split(QLatin1Char('\n'));
+    QButtonGroup *radioGroup = nullptr;
+    for (const QString &raw : lines) {
+        const QString line = raw.trimmed();
+        if (line.isEmpty()) { radioGroup = nullptr; continue; }
+        if (line.startsWith(QStringLiteral("//"))) continue;
+        if (line == QStringLiteral("--") || reHr.match(line).hasMatch()) { radioGroup = nullptr; continue; }
+
+        QRegularExpressionMatch m = reRadio.match(line);
+        if (m.hasMatch()) {
+            if (!radioGroup)
+                radioGroup = new QButtonGroup(host);
+            addControl(true, radioGroup, m.captured(1).trimmed(), false);
+            continue;
+        }
+        radioGroup = nullptr;   // any non-radio line ends the current group
+        m = reCheck.match(line);
+        if (m.hasMatch()) {
+            addControl(false, nullptr, m.captured(2).trimmed(),
+                       m.captured(1).trimmed().toLower() == QStringLiteral("x"));
+            continue;
+        }
+        if (line.startsWith(QLatin1Char('#'))) {
+            m = reHeading.match(line);
+            if (m.hasMatch())
+                m_passiveWorkflowLines << pgStripMarkup(m.captured(1));
+            continue;
+        }
+        m = reBullet.match(line);
+        if (m.hasMatch()) { m_passiveWorkflowLines << pgStripMarkup(m.captured(1)); continue; }
+        m = reQuote.match(line);
+        if (m.hasMatch()) { m_passiveWorkflowLines << pgStripMarkup(m.captured(1)); continue; }
+        if (line.startsWith(QLatin1Char('[')))   // [table] / [b] markers - skip for v1
+            continue;
+        m_passiveWorkflowLines << pgStripMarkup(line);
+    }
+    vlay->addStretch(1);
 }
 
 void MainWindow::loadSelectedWorkflow()
@@ -706,6 +874,9 @@ void MainWindow::onWorkflowSelectionChanged(int)
     if (m_initializing)
         return;
     loadSelectedWorkflow();
+    const QString path = m_promptPane->workflowSelector->currentData().toString();
+    renderWorkflowControls(path.isEmpty() ? QString() : File::readText(path));
+    onGeneratePrompt();
 }
 
 void MainWindow::onDoctypeSelectionChanged(int)

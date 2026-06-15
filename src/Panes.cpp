@@ -13,6 +13,7 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTextBrowser>
@@ -105,6 +106,21 @@ PromptPane::PromptPane(const Localization *loc, QWidget *parent) : QWidget(paren
     form->addWidget(new QLabel(QStringLiteral("<b>%1</b>")
                                    .arg(loc->t(QStringLiteral("generator.form.task")))));
     form->addWidget(taskEdit, 2);
+
+    // Interactive workflow controls (the checkboxes/radios/inputs the workflow
+    // markdown compiles into). Lives in a scroll area so long workflows stay usable.
+    form->addWidget(new QLabel(QStringLiteral("<b>Workflow options</b>")));
+    workflowControls = new QWidget;
+    auto *wcLayout = new QVBoxLayout(workflowControls);
+    wcLayout->setContentsMargins(0, 0, 0, 0);
+    wcLayout->setSpacing(3);
+    wcLayout->addStretch(1);
+    auto *wcScroll = new QScrollArea;
+    wcScroll->setWidgetResizable(true);
+    wcScroll->setFrameShape(QFrame::NoFrame);
+    wcScroll->setWidget(workflowControls);
+    form->addWidget(wcScroll, 3);
+
     form->addWidget(new QLabel(QStringLiteral("<b>%1</b>")
                                    .arg(loc->t(QStringLiteral("generator.form.context")))));
     form->addWidget(contextEdit, 3);

@@ -75,6 +75,10 @@ private:
     void syncLanguageCombo();
     void loadPromptIntoForm();         // populate the generator form from current state
     QString buildPromptNow() const;    // assemble the generated prompt (native port)
+    // Workflow generator core (native port of parseWorkflowSource +
+    // renderWorkflowControls + collectInstructionLines in prompt_generator.js).
+    void renderWorkflowControls(const QString &source); // build checkboxes/radios/inputs
+    QStringList collectInstructionLines() const;        // checked controls -> lines
 
     AppPaths m_paths;
     SettingsStore m_settings;
@@ -111,6 +115,10 @@ private:
     QString m_currentPromptText;
     bool m_promptHomeActive = true;
     bool m_initializing = false;
+
+    // Non-interactive workflow lines (tables/paragraphs/etc.) for the
+    // "Workflow markdown" block; filled by renderWorkflowControls().
+    QStringList m_passiveWorkflowLines;
 };
 
 } // namespace prompt

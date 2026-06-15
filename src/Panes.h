@@ -63,6 +63,13 @@ public:
     QPlainTextEdit *contextEdit = nullptr;
     QPlainTextEdit *extraInstructionEdit = nullptr;
 
+    // Interactive workflow controls (checkboxes / radios / inline inputs parsed
+    // from the selected workflow markdown). This is the core generator behavior
+    // ported from parseWorkflowSource + renderWorkflowControls in
+    // prompt_generator.js. MainWindow rebuilds this container's children on
+    // workflow selection; buildPromptNow() reads the checked ones.
+    QWidget *workflowControls = nullptr;
+
     // Generated-prompt output dock.
     QLabel *generatorTitleLabel = nullptr;
     QPushButton *generateButton = nullptr;
