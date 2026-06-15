@@ -26,6 +26,9 @@ ui_*.h
 *.vcxproj*
 *.sln
 
+# Diagnostic / verification screenshots (not part of the project)
+/_*.png
+
 # Local data / settings (carry creds — never track)
 *.db
 *.sqlite

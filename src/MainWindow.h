@@ -51,14 +51,20 @@ private slots:
 
 protected:
     void closeEvent(QCloseEvent *event) override;
+    // Toggle stay-on-top off while maximized so the floating panel doesn't cover
+    // a full-screen window underneath it.
+    void changeEvent(QEvent *event) override;
+    // Let a click on a (wrapping) workflow-option label toggle its checkbox.
+    bool eventFilter(QObject *obj, QEvent *event) override;
 
 private:
-    void buildMenu();
-    void buildToolbar();
+    void buildActions();    // create QActions (no menu/toolbar host)
+    void buildRightRail();  // vertical SVG-icon action rail on the right edge
     void connectSignals();
     void applyInitialWindowSize();
     void restoreGeometry();
     void persistGeometry();
+    void updateFloatState();   // float (stay-on-top) only when not maximized
     QString t(const QString &key) const { return m_loc.t(key); }
 
     // Render helpers — produce HTML for the preview panes (port of the
@@ -103,6 +109,7 @@ private:
     QAction *m_aboutAction = nullptr;
     QAction *m_openFontAction = nullptr;
     QActionGroup *m_languageActionGroup = nullptr;
+    QActionGroup *m_navGroup = nullptr;   // exclusive view-switch icons on the rail
     QHash<QString, QAction *> m_languageActions;
 
     // Runtime prompt state (mirrors PromptMainWindow members).
@@ -115,6 +122,7 @@ private:
     QString m_currentPromptText;
     bool m_promptHomeActive = true;
     bool m_initializing = false;
+    bool m_togglingFlags = false;   // re-entry guard for updateFloatState()
 
     // Non-interactive workflow lines (tables/paragraphs/etc.) for the
     // "Workflow markdown" block; filled by renderWorkflowControls().

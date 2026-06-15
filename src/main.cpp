@@ -7,6 +7,7 @@
 #include "DebugLog.h"
 #include "MainWindow.h"
 #include "PromptData.h"
+#include "Theme.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -55,9 +56,12 @@ int main(int argc, char **argv)
 
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("PromptGen"));
-    QApplication::setApplicationDisplayName(QStringLiteral("PromptGen"));
+    // Note: no applicationDisplayName - Qt appends it to every window title, which
+    // duplicated the name in the titlebar ("... - PromptGen").
     QApplication::setOrganizationName(QStringLiteral("AcquisitionInvest LLC"));
     QApplication::setOrganizationDomain(QStringLiteral("promptgen.one"));
+
+    applyTheme(app);
 
     killPriorInstances();
 

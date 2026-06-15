@@ -118,6 +118,8 @@ PromptPane::PromptPane(const Localization *loc, QWidget *parent) : QWidget(paren
     auto *wcScroll = new QScrollArea;
     wcScroll->setWidgetResizable(true);
     wcScroll->setFrameShape(QFrame::NoFrame);
+    // Never scroll sideways: long option labels wrap to the pane width instead.
+    wcScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     wcScroll->setWidget(workflowControls);
     form->addWidget(wcScroll, 3);
 
@@ -146,28 +148,41 @@ PromptPane::PromptPane(const Localization *loc, QWidget *parent) : QWidget(paren
     dockWidget->setObjectName(QStringLiteral("generatorDock"));
     auto *dock = new QVBoxLayout(dockWidget);
     dock->setContentsMargins(8, 8, 8, 8);
-    auto *dockToolbar = new QHBoxLayout;
+    dock->setSpacing(8);
+
+    // Blue header strip holding the title, Generate/Copy buttons, and status.
+    auto *generatorHeader = new QWidget;
+    generatorHeader->setObjectName(QStringLiteral("generatorHeader"));
+    auto *dockToolbar = new QHBoxLayout(generatorHeader);
+    dockToolbar->setContentsMargins(12, 8, 12, 8);
     dockToolbar->addWidget(generatorTitleLabel);
     dockToolbar->addWidget(generateButton);
     dockToolbar->addWidget(copyButton);
     dockToolbar->addStretch(1);
     dockToolbar->addWidget(statusLabel);
-    dock->addLayout(dockToolbar);
+    dock->addWidget(generatorHeader);
     dock->addWidget(generatedEdit, 1);
 
-    // Dark dock styling so the generated prompt reads like the reference.
+    // Light card dock with a blue header strip and a black Generate button.
+    // The Generate rule uses the same QPushButton#id specificity as the global
+    // theme so this widget-level (closer) rule wins the merge.
     dockWidget->setStyleSheet(QStringLiteral(
-        "#generatorDock{background:#11161c;border:1px solid #2a3744;border-radius:10px;}"
-        "#generatedPrompt{background:#0c121a;color:#8ECBFF;border:1px solid #2a3744;"
-        "border-radius:8px;padding:8px;}"
-        "#generatorStatus{color:#9a9aa3;}"
-        "#generatorDock QLabel{color:#e8e8ec;}"
-        "#generatorPrimaryButton{background:#2f6fb0;color:#fff;border:1px solid #4e6780;"
-        "border-radius:8px;padding:6px 12px;}"
-        "#generatorPrimaryButton:hover{background:#3a82cc;}"
-        "#generatorDock QPushButton{background:#26374a;color:#e8e8ec;"
-        "border:1px solid #4e6780;border-radius:8px;padding:6px 12px;}"
-        "#generatorDock QPushButton:hover{background:#314861;}"));
+        "#generatorDock{background:#f6f8fb;border:1px solid #dfe3e8;border-radius:12px;}"
+        "#generatorHeader{background:#1a6dff;border-radius:8px;}"
+        "#generatorHeader QLabel{color:#ffffff;}"
+        "#generatorStatus{color:#dbe7ff;}"
+        "#generatedPrompt{background:#ffffff;color:#1f2733;border:1px solid #dfe3e8;"
+        "border-radius:8px;padding:10px;}"
+        // Copy (generic header button) first, then the black Generate rule last so
+        // it wins the equal-specificity tie for the primary button.
+        "#generatorHeader QPushButton{background:rgba(255,255,255,0.18);color:#ffffff;"
+        "border:1px solid rgba(255,255,255,0.45);border-radius:8px;padding:7px 16px;"
+        "font-weight:600;}"
+        "#generatorHeader QPushButton:hover{background:rgba(255,255,255,0.30);}"
+        "QPushButton#generatorPrimaryButton{background:#111418;color:#ffffff;"
+        "border:1px solid #111418;border-radius:8px;padding:7px 16px;font-weight:600;}"
+        "QPushButton#generatorPrimaryButton:hover{background:#2a2f37;border:1px solid #2a2f37;}"
+        "QPushButton#generatorPrimaryButton:pressed{background:#000000;}"));
 
     auto *bodySplitter = new QSplitter(Qt::Horizontal);
     bodySplitter->addWidget(formWidget);
@@ -182,7 +197,8 @@ PromptPane::PromptPane(const Localization *loc, QWidget *parent) : QWidget(paren
     m_stack->setCurrentIndex(0);
 
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    // Small left/top indent so the form labels aren't jammed against the edge.
+    layout->setContentsMargins(12, 10, 8, 8);
     layout->addLayout(controls);
     layout->addWidget(m_stack, 1);
 }

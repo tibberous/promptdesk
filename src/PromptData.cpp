@@ -141,6 +141,14 @@ PromptDocument parsePromptDocument(const QString &text, const QString &fallbackT
     doc.context = contextLines.join(QLatin1Char('\n')).trimmed();
     if (doc.task.isEmpty() && doc.context.isEmpty())
         doc.context = text.trimmed();
+    // Drop [comment]...[/comment] author-notes: they describe the prompt for the
+    // librarian, not the model, so they should not show in Context or the output.
+    static const QRegularExpression reComment(
+        QStringLiteral("\\[comment\\][\\s\\S]*?\\[/comment\\]"),
+        QRegularExpression::CaseInsensitiveOption);
+    doc.context.remove(reComment);
+    doc.context.replace(QRegularExpression(QStringLiteral("\\n{3,}")), QStringLiteral("\n\n"));
+    doc.context = doc.context.trimmed();
     return doc;
 }
 

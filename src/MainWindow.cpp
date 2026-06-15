@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 #include "DebugLog.h"
 #include "Panes.h"
+#include "Theme.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -14,6 +15,7 @@
 #include <QWidget>
 #include <QCloseEvent>
 #include <QCoreApplication>
+#include <QEvent>
 #include <QDir>
 #include <QGuiApplication>
 #include <QFile>
@@ -34,9 +36,11 @@
 #include <QSizePolicy>
 #include <QSize>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTextBrowser>
 #include <QToolBar>
+#include <QToolButton>
 
 namespace prompt {
 
@@ -47,7 +51,7 @@ MainWindow::MainWindow(const AppPaths &paths, QWidget *parent)
     , m_loc(Localization::resolve(paths.root, QCoreApplication::arguments()))
     , m_sound(paths, &m_settings)
 {
-    setWindowTitle(t(QStringLiteral("app.title")));
+    setWindowTitle(QStringLiteral(":: Prompt :: LLM Prompt Generator"));
     setWindowFlag(Qt::WindowStaysOnTopHint, true);
     applyInitialWindowSize();
 
@@ -74,8 +78,8 @@ MainWindow::MainWindow(const AppPaths &paths, QWidget *parent)
     setCentralWidget(m_tabs);
     setStatusBar(new QStatusBar);
 
-    buildMenu();
-    buildToolbar();
+    buildActions();
+    buildRightRail();
     connectSignals();
     restoreGeometry();
 
@@ -102,32 +106,81 @@ void MainWindow::applyInitialWindowSize()
     resize(1280, 860);
 }
 
-void MainWindow::buildMenu()
-{
-    QMenuBar *bar = menuBar();
-    QMenu *fileMenu = bar->addMenu(t(QStringLiteral("menu.file")));
-    m_newPromptAction = fileMenu->addAction(t(QStringLiteral("action.new_prompt")));
-    m_openPromptAction = fileMenu->addAction(t(QStringLiteral("action.open_prompt")));
-    fileMenu->addSeparator();
-    m_savePromptAction = fileMenu->addAction(t(QStringLiteral("action.save_prompt")));
-    m_saveWorkflowAction = fileMenu->addAction(t(QStringLiteral("action.save_workflow")));
-    m_saveDoctypeAction = fileMenu->addAction(t(QStringLiteral("action.save_doctype")));
-    m_openFontAction = fileMenu->addAction(t(QStringLiteral("action.open_font")));
-    fileMenu->addSeparator();
-    m_reloadAllAction = fileMenu->addAction(t(QStringLiteral("action.reload_everything")));
-    fileMenu->addSeparator();
-    QAction *aboutFileAction = fileMenu->addAction(t(QStringLiteral("action.about_prompt_ellipsis")));
-    connect(aboutFileAction, &QAction::triggered, this, &MainWindow::onAbout);
+// SVG line-icon templates (stroke token COLOR is recolored by svgIcon()). Feather-
+// style 24x24 glyphs so the rail reads like the reference's thin icon bar.
+namespace {
+const char *kSvgNew =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+    "stroke='COLOR' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<rect x='4' y='4' width='16' height='16' rx='3'/><path d='M12 9v6M9 12h6'/></svg>";
+const char *kSvgOpen =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+    "stroke='COLOR' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<path d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/></svg>";
+const char *kSvgSave =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+    "stroke='COLOR' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<path d='M12 3v12'/><path d='M7 10l5 5 5-5'/><path d='M4 20h16'/></svg>";
+const char *kSvgReload =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+    "stroke='COLOR' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<path d='M20 11a8 8 0 1 0-1.7 5'/><path d='M20 4v6h-6'/></svg>";
+const char *kSvgGlobe =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+    "stroke='COLOR' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<circle cx='12' cy='12' r='9'/><path d='M3 12h18'/>"
+    "<path d='M12 3c2.5 2.5 2.5 15.5 0 18M12 3c-2.5 2.5-2.5 15.5 0 18'/></svg>";
+const char *kSvgGear =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+    "stroke='COLOR' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 "
+    "2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 "
+    "1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H2a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 "
+    "2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 2.7-1.1V2a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 "
+    "2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-1.1 2.7v.1a1.6 1.6 0 0 0 1.1 1.4H22a2 2 0 1 1 0 4h-.1a1.6 "
+    "1.6 0 0 0-1.5.9z'/></svg>";
+const char *kSvgHelp =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+    "stroke='COLOR' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<circle cx='12' cy='12' r='9'/><path d='M9.2 9a2.8 2.8 0 0 1 5.5.8c0 1.9-2.7 2.5-2.7 4'/>"
+    "<path d='M12 17h.01'/></svg>";
+const char *kSvgPrompts =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+    "stroke='COLOR' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<rect x='5' y='3' width='14' height='18' rx='2'/><path d='M9 8h6M9 12h6M9 16h4'/></svg>";
+const char *kSvgDoctypes =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+    "stroke='COLOR' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<rect x='4' y='4' width='16' height='16' rx='2'/><path d='M4 9h16M9 9v11'/></svg>";
+const char *kSvgFonts =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+    "stroke='COLOR' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<path d='M5 7V5h14v2M12 5v14M9 19h6'/></svg>";
+const char *kSvgInfo =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+    "stroke='COLOR' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<circle cx='12' cy='12' r='9'/><path d='M12 11v5'/><path d='M12 8h.01'/></svg>";
+} // namespace
 
-    // Language menu: checkable, exclusive group; mirrors _build_menu()'s
-    // languageMenu/languageActionGroup in prompt_app.py.
-    QMenu *languageMenu = bar->addMenu(t(QStringLiteral("menu.language")));
+// Create the QActions once (no menu bar / top toolbar). The right rail hosts
+// them as icon buttons; the pane buttons cover Save Workflow/Doctype/Reload too.
+void MainWindow::buildActions()
+{
+    m_newPromptAction = new QAction(t(QStringLiteral("action.new_prompt")), this);
+    m_openPromptAction = new QAction(t(QStringLiteral("action.open_prompt")), this);
+    m_savePromptAction = new QAction(t(QStringLiteral("action.save_prompt")), this);
+    m_saveWorkflowAction = new QAction(t(QStringLiteral("action.save_workflow")), this);
+    m_saveDoctypeAction = new QAction(t(QStringLiteral("action.save_doctype")), this);
+    m_openFontAction = new QAction(t(QStringLiteral("action.open_font")), this);
+    m_reloadAllAction = new QAction(t(QStringLiteral("action.reload_everything")), this);
+    m_aboutAction = new QAction(t(QStringLiteral("action.about_prompt")), this);
+
     m_languageActionGroup = new QActionGroup(this);
     m_languageActionGroup->setExclusive(true);
     for (const QString &code : Localization::supportedLanguages()) {
-        QAction *action = languageMenu->addAction(
+        QAction *action = new QAction(
             Localization::flagIcon(code),
-            QStringLiteral("%1  %2").arg(code, Localization::languageName(code)));
+            QStringLiteral("%1  %2").arg(code, Localization::languageName(code)), this);
         action->setCheckable(true);
         action->setData(code);
         action->setChecked(code == m_loc.language());
@@ -135,44 +188,99 @@ void MainWindow::buildMenu()
         m_languageActions.insert(code, action);
         connect(action, &QAction::triggered, this, &MainWindow::onMenuLanguageSelected);
     }
-
-    QMenu *helpMenu = bar->addMenu(t(QStringLiteral("menu.help")));
-    m_aboutAction = helpMenu->addAction(t(QStringLiteral("action.about_prompt")));
 }
 
-void MainWindow::buildToolbar()
+void MainWindow::buildRightRail()
 {
-    QToolBar *tb = addToolBar(t(QStringLiteral("toolbar.main")));
-    tb->setMovable(false);
-    tb->addAction(m_newPromptAction);
-    tb->addAction(m_openPromptAction);
-    tb->addAction(m_savePromptAction);
-    tb->addAction(m_reloadAllAction);
+    auto *rail = new QToolBar(t(QStringLiteral("toolbar.main")));
+    rail->setObjectName(QStringLiteral("rightRail"));
+    rail->setMovable(false);
+    rail->setFloatable(false);
+    rail->setOrientation(Qt::Vertical);
+    rail->setIconSize(QSize(22, 22));
+    rail->setToolButtonStyle(Qt::ToolButtonIconOnly);
 
-    // Right-align the language picker: an expanding spacer pushes the label +
-    // combo to the far right of the bar (port of _build_toolbar()'s QSizePolicy
-    // Expanding spacer in prompt_app.py).
+    // Top group: file actions.
+    m_newPromptAction->setIcon(svgIcon(QString::fromLatin1(kSvgNew)));
+    m_newPromptAction->setToolTip(t(QStringLiteral("action.new_prompt")));
+    m_openPromptAction->setIcon(svgIcon(QString::fromLatin1(kSvgOpen)));
+    m_openPromptAction->setToolTip(t(QStringLiteral("action.open_prompt")));
+    m_savePromptAction->setIcon(svgIcon(QString::fromLatin1(kSvgSave)));
+    m_savePromptAction->setToolTip(t(QStringLiteral("action.save_prompt")));
+    m_reloadAllAction->setIcon(svgIcon(QString::fromLatin1(kSvgReload)));
+    m_reloadAllAction->setToolTip(t(QStringLiteral("action.reload_everything")));
+    rail->addAction(m_newPromptAction);
+    rail->addAction(m_openPromptAction);
+    rail->addAction(m_savePromptAction);
+    rail->addAction(m_reloadAllAction);
+
+    rail->addSeparator();
+
+    // View navigation: the old top tab bar moved here as checkable icons. Hide
+    // the QTabWidget's own bar (tabBar() is protected, so reach it via findChild).
+    if (auto *tb = m_tabs->findChild<QTabBar *>())
+        tb->hide();
+    m_navGroup = new QActionGroup(this);
+    m_navGroup->setExclusive(true);
+    struct NavDef {
+        int index;
+        const char *svg;
+        const char *key;
+    };
+    const NavDef navs[] = {
+        {0, kSvgPrompts, "tab.prompts"},
+        {1, kSvgDoctypes, "tab.doctypes"},
+        {2, kSvgFonts, "tab.fonts"},
+        {3, kSvgHelp, "tab.help"},
+        {4, kSvgGear, "tab.settings"},
+    };
+    for (const NavDef &n : navs) {
+        const QString label = t(QString::fromLatin1(n.key));
+        auto *a = new QAction(svgIcon(QString::fromLatin1(n.svg)), label, this);
+        a->setToolTip(label);
+        a->setCheckable(true);
+        a->setData(n.index);
+        a->setChecked(n.index == m_tabs->currentIndex());
+        m_navGroup->addAction(a);
+        const int idx = n.index;
+        connect(a, &QAction::triggered, this, [this, idx]() { m_tabs->setCurrentIndex(idx); });
+        rail->addAction(a);
+    }
+    // Keep the rail highlight in sync when the tab changes programmatically
+    // (e.g. Open Font jumps to the Fonts view).
+    connect(m_tabs, &QTabWidget::currentChanged, this, [this](int idx) {
+        for (QAction *a : m_navGroup->actions())
+            if (a->data().toInt() == idx) {
+                a->setChecked(true);
+                break;
+            }
+    });
+
+    // Spacer pushes the utility group to the bottom of the rail.
     auto *spacer = new QWidget;
-    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    tb->addWidget(spacer);
+    spacer->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    rail->addWidget(spacer);
 
-    tb->addWidget(new QLabel(QStringLiteral(" %1: ").arg(t(QStringLiteral("toolbar.language")))));
-    m_languageCombo = new QComboBox;
-    m_languageCombo->setObjectName(QStringLiteral("languagePicker"));
-    // Each item carries the SVG flag icon + native language name (port of the
-    // LANGUAGE_PICKER_ORDER loop that calls _language_flag_icon()).
-    for (const QString &code : Localization::supportedLanguages())
-        m_languageCombo->addItem(Localization::flagIcon(code),
-                                 Localization::languageName(code), code);
-    m_languageCombo->setIconSize(QSize(24, 16));
-    // Rounded corners on the picker so the language bar no longer looks janky.
-    m_languageCombo->setStyleSheet(QStringLiteral(
-        "#languagePicker{border:1px solid #b9bcc4;border-radius:9px;padding:3px 10px;"
-        "min-width:130px;}"
-        "#languagePicker::drop-down{border:0;width:20px;}"
-        "#languagePicker QAbstractItemView{border:1px solid #b9bcc4;border-radius:9px;}"));
-    syncLanguageCombo();
-    tb->addWidget(m_languageCombo);
+    // Language: icon button with a flag popup menu (replaces the old combo).
+    auto *langBtn = new QToolButton;
+    langBtn->setIcon(svgIcon(QString::fromLatin1(kSvgGlobe)));
+    langBtn->setToolTip(t(QStringLiteral("toolbar.language")));
+    langBtn->setPopupMode(QToolButton::InstantPopup);
+    auto *langMenu = new QMenu(this);
+    for (const QString &code : Localization::supportedLanguages()) {
+        if (QAction *a = m_languageActions.value(code))
+            langMenu->addAction(a);
+    }
+    langBtn->setMenu(langMenu);
+    rail->addWidget(langBtn);
+
+    // About (info) dialog.
+    m_aboutAction->setIcon(svgIcon(QString::fromLatin1(kSvgInfo)));
+    m_aboutAction->setToolTip(t(QStringLiteral("about.title")));
+    rail->addAction(m_aboutAction);
+
+    addToolBar(Qt::RightToolBarArea, rail);
+    menuBar()->hide();   // top menu + toolbar are gone; everything lives on the rail
 }
 
 // Select the combo entry whose data matches the active language code.
@@ -199,8 +307,10 @@ void MainWindow::connectSignals()
     connect(m_saveDoctypeAction, &QAction::triggered, this, &MainWindow::onSaveDoctype);
     connect(m_reloadAllAction, &QAction::triggered, this, &MainWindow::reloadAll);
     connect(m_aboutAction, &QAction::triggered, this, &MainWindow::onAbout);
-    connect(m_languageCombo, &QComboBox::currentIndexChanged, this,
-            &MainWindow::onLanguageChanged);
+    // Language now lives on the right rail's popup menu; the old combo is gone.
+    if (m_languageCombo)
+        connect(m_languageCombo, &QComboBox::currentIndexChanged, this,
+                &MainWindow::onLanguageChanged);
     connect(m_promptPane->promptSelector, &QComboBox::currentIndexChanged, this,
             &MainWindow::onPromptSelectionChanged);
     connect(m_promptPane->workflowSelector, &QComboBox::currentIndexChanged, this,
@@ -262,6 +372,43 @@ void MainWindow::closeEvent(QCloseEvent *event)
     DebugLog::trace(QStringLiteral("MAIN WINDOW CLOSE"), QStringLiteral("TRACE"),
                     QStringLiteral("MainWindow.cpp"));
     QMainWindow::closeEvent(event);
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange && !m_togglingFlags)
+        updateFloatState();
+}
+
+// Stay-on-top is what makes the little panel float over a ChatGPT window. But a
+// maximized window that also stays on top just blankets the screen, so we drop
+// the flag whenever the window is maximized/full-screen and restore it when the
+// user shrinks it back down. Changing the flag re-creates the native window, so
+// we re-show and guard against the re-entrant WindowStateChange that triggers.
+void MainWindow::updateFloatState()
+{
+    const bool maximized = windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen);
+    const bool wantOnTop = !maximized;
+    if (windowFlags().testFlag(Qt::WindowStaysOnTopHint) == wantOnTop)
+        return;
+    m_togglingFlags = true;
+    setWindowFlag(Qt::WindowStaysOnTopHint, wantOnTop);
+    show();   // setWindowFlag hides the native window; bring it back
+    m_togglingFlags = false;
+}
+
+bool MainWindow::eventFilter(QObject *obj, QEvent *event)
+{
+    if (event->type() == QEvent::MouseButtonRelease) {
+        if (auto *lbl = qobject_cast<QLabel *>(obj)) {
+            if (QWidget *row = lbl->parentWidget())
+                if (auto *btn = row->findChild<QAbstractButton *>())
+                    btn->toggle();
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(obj, event);
 }
 
 // ---- reload_all pipeline ----
@@ -495,12 +642,19 @@ void MainWindow::renderWorkflowControls(const QString &source)
         rl->setSpacing(6);
         QAbstractButton *btn = radio ? static_cast<QAbstractButton *>(new QRadioButton)
                                      : static_cast<QAbstractButton *>(new QCheckBox);
-        btn->setText(pgStripMarkup(tmpl));
         btn->setProperty("pgTemplate", tmpl);
         btn->setChecked(checked);
         if (grp)
             grp->addButton(btn);
-        rl->addWidget(btn);
+        rl->addWidget(btn, 0, Qt::AlignTop);
+        // The button carries no text; a wrapping label holds the option so long
+        // lines wrap to the pane width instead of forcing a horizontal scrollbar.
+        // Clicking the label toggles the box (handled in eventFilter()).
+        auto *lbl = new QLabel(pgStripMarkup(tmpl));
+        lbl->setWordWrap(true);
+        lbl->setCursor(Qt::PointingHandCursor);
+        lbl->installEventFilter(this);
+        rl->addWidget(lbl, 1);
         // Inline {{input}} tokens -> trailing line edits (filled into the prompt).
         QRegularExpressionMatchIterator it = reInput.globalMatch(tmpl);
         while (it.hasNext()) {
@@ -511,7 +665,6 @@ void MainWindow::renderWorkflowControls(const QString &source)
             rl->addWidget(edit);
             connect(edit, &QLineEdit::textChanged, this, &MainWindow::onGeneratePrompt);
         }
-        rl->addStretch(1);
         connect(btn, &QAbstractButton::toggled, this, &MainWindow::onGeneratePrompt);
         vlay->addWidget(row);
     };
@@ -751,7 +904,7 @@ void MainWindow::applyLanguage(const QString &code)
     const QString lang = Localization::normalize(code);
     m_loc.setLanguage(lang);
     m_settings.setValue(QStringLiteral("ui.language"), lang);
-    setWindowTitle(t(QStringLiteral("app.title")));
+    setWindowTitle(QStringLiteral(":: Prompt :: LLM Prompt Generator"));
     m_tabs->setTabText(0, t(QStringLiteral("tab.prompts")));
     m_tabs->setTabText(1, t(QStringLiteral("tab.doctypes")));
     m_tabs->setTabText(2, t(QStringLiteral("tab.fonts")));

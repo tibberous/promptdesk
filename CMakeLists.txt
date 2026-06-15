@@ -16,6 +16,7 @@ set(PROMPT_SOURCES
     src/Localization.cpp
     src/PromptData.cpp
     src/Panes.cpp
+    src/Theme.cpp
     src/MainWindow.cpp
     src/FileOps.cpp
     src/PhaseProcess.cpp
@@ -28,6 +29,7 @@ set(PROMPT_HEADERS
     src/Localization.h
     src/PromptData.h
     src/Panes.h
+    src/Theme.h
     src/MainWindow.h
     src/FileOps.h
     src/PhaseProcess.h
